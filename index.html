@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>Fractal Kinesin 3D: Molecular Rush</title>
+<style>
+  html,body{margin:0;padding:0;overflow:hidden;background:#0e2224;font-family:'Segoe UI',system-ui,sans-serif;height:100%;}
+  #app{position:relative;width:100vw;height:100vh;}
+  canvas#gl{display:block;width:100%;height:100%;}
+
+  .glass{
+    background:rgba(24,40,44,0.5);
+    border:1px solid rgba(160,220,240,0.3);
+    border-radius:14px;
+    backdrop-filter:blur(8px);
+    -webkit-backdrop-filter:blur(8px);
+    box-shadow:0 4px 22px rgba(0,0,0,0.3), 0 0 18px rgba(255,166,77,0.1);
+    color:#eafcf7;
+  }
+
+  #hud{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:10;}
+
+  #atpPanel{position:absolute;top:18px;left:18px;padding:10px 16px;width:220px;}
+  #atpLabel{font-size:11px;letter-spacing:2px;opacity:0.75;margin-bottom:4px;}
+  #atpBarOuter{width:100%;height:10px;border-radius:6px;background:rgba(255,255,255,0.12);overflow:hidden;}
+  #atpBarInner{height:100%;width:60%;border-radius:6px;background:linear-gradient(90deg,#ff8c42,#ffce8a);transition:width .15s ease;box-shadow:0 0 10px rgba(255,166,77,0.6);}
+
+  #distPanel{position:absolute;top:76px;left:18px;padding:8px 16px;width:220px;}
+  #distPanel .lbl{font-size:11px;letter-spacing:2px;opacity:0.75;}
+  #distPanel .val{font-size:15px;font-weight:700;color:#ffd9b0;}
+
+  #scorePanel{position:absolute;top:18px;right:18px;padding:10px 18px;text-align:right;min-width:150px;}
+  #comboVal{font-size:26px;font-weight:700;color:#c9fff0;text-shadow:0 0 10px rgba(130,255,220,0.5);}
+  #comboLbl{font-size:10px;letter-spacing:2px;opacity:0.75;}
+
+  #judgeText{
+    position:absolute;top:36%;left:50%;transform:translate(-50%,-50%);
+    font-size:34px;font-weight:800;opacity:0;letter-spacing:3px;
+    text-shadow:0 0 16px currentColor;
+    transition:opacity .08s;
+  }
+
+  #instructions{
+    position:absolute;bottom:26px;left:50%;transform:translateX(-50%);
+    padding:10px 22px;font-size:13px;letter-spacing:1px;text-align:center;opacity:0.92;
+  }
+
+  .lane{position:absolute;top:0;width:15%;height:100%;background:rgba(80,180,160,0.05);}
+  #laneL{left:0;border-right:1px solid rgba(150,240,210,0.18);}
+  #laneR{right:0;border-left:1px solid rgba(255,180,120,0.2);}
+  .hitline{position:absolute;left:0;width:100%;height:4px;top:78%;box-shadow:0 0 12px currentColor;}
+  #laneL .hitline{background:#7dffd9;color:#7dffd9;}
+  #laneR .hitline{background:#ffa64d;color:#ffa64d;}
+  .keycap{
+    position:absolute;left:50%;top:calc(78% + 14px);transform:translateX(-50%);
+    width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;
+    font-weight:800;font-size:20px;border:2px solid currentColor;background:rgba(10,14,24,0.4);
+  }
+  #laneL .keycap{color:#7dffd9;}
+  #laneR .keycap{color:#ffa64d;}
+  .tile{position:absolute;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:10px;top:-60px;}
+  .tileL{background:#7dffd9;box-shadow:0 0 14px #7dffd9;}
+  .tileR{background:#ffa64d;box-shadow:0 0 14px #ffa64d;}
+
+  #beatViz{position:absolute;bottom:0;left:15%;width:70%;height:60px;display:flex;align-items:flex-end;gap:3px;padding:0 4px;pointer-events:none;}
+  .bar{flex:1;background:#8ff5da;border-radius:2px 2px 0 0;height:4px;opacity:0.7;}
+
+  #startOverlay, #gameOverOverlay{
+    position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:radial-gradient(circle at 50% 40%,#1c3f3a,#081414 78%);color:#eafcf7;text-align:center;gap:18px;
+  }
+  #startOverlay h1, #gameOverOverlay h1{font-size:28px;letter-spacing:4px;margin:0;color:#c9fff0;text-shadow:0 0 18px rgba(130,255,220,0.4);}
+  #startOverlay p, #gameOverOverlay p{font-size:13px;opacity:0.85;max-width:420px;line-height:1.7;letter-spacing:0.5px;}
+  #startOverlay .btn, #gameOverOverlay .btn{margin-top:10px;padding:12px 34px;border-radius:30px;border:1px solid rgba(255,180,120,0.55);font-size:14px;letter-spacing:2px;cursor:pointer;}
+
+  #errorBox{display:none;position:absolute;z-index:999;top:12px;left:50%;transform:translateX(-50%);max-width:640px;background:rgba(60,10,20,0.92);color:#ffdada;border:1px solid #ff5566;border-radius:10px;padding:14px 18px;font-size:12px;line-height:1.6;font-family:monospace;white-space:pre-wrap;}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="gl"></canvas>
+
+  <div id="hud">
+    <div id="atpPanel" class="glass">
+      <div id="atpLabel">ATP GAUGE</div>
+      <div id="atpBarOuter"><div id="atpBarInner"></div></div>
+    </div>
+    <div id="distPanel" class="glass">
+      <div class="lbl">이동 거리 · 놓친 횟수</div>
+      <div class="val"><span id="distVal">0</span> m &nbsp;·&nbsp; MISS <span id="missVal">0</span>/50</div>
+    </div>
+    <div id="scorePanel" class="glass">
+      <div id="comboVal">0</div>
+      <div id="comboLbl">COMBO · SCORE <span id="scoreVal">0</span></div>
+    </div>
+    <div id="judgeText"></div>
+
+    <div id="laneL" class="lane"><div class="hitline"></div><div class="keycap">A</div></div>
+    <div id="laneR" class="lane"><div class="hitline"></div><div class="keycap">D</div></div>
+
+    <div id="beatViz"></div>
+
+    <div id="instructions" class="glass">타일이 히트라인에 닿는 순간 <b>A</b> / <b>D</b> 를 눌러 리듬을 맞추세요 — 맞춰야만 앞으로 나아갑니다. 10콤보마다 PERFECT면 하이퍼줌이 터집니다!</div>
+  </div>
+
+  <div id="errorBox"></div>
+
+  <div id="startOverlay">
+    <h1>FRACTAL KINESIN 3D</h1>
+    <p>민트빛 미세소관과 주황빛으로 빛나는 키네신을 따라, 리듬에 맞춰 A / D 를 눌러 세포 속을 성큼성큼 걸어가게 하세요.</p>
+    <div class="btn glass">클릭하여 시작 (SPACE / CLICK)</div>
+  </div>
+
+  <div id="gameOverOverlay" style="display:none;">
+    <h1 style="color:#ff8a8a;">MISSION FAILED</h1>
+    <p>놓친 박자가 50번을 넘어 키네신이 멈춰버렸습니다.</p>
+    <p style="font-size:15px;color:#c9fff0;">이동 거리 <span id="finalDist">0</span> m &nbsp;·&nbsp; 점수 <span id="finalScore">0</span></p>
+    <div class="btn glass" onclick="location.reload()">다시 시작</div>
+  </div>
+</div>
+
+<script>
+  window.addEventListener("error", function(e){
+    var box = document.getElementById("errorBox");
+    box.style.display = "block";
+    box.textContent = "\u26A0 \uB85C\uB529 \uC624\uB958: " + (e.message || e.error);
+  });
+  window.addEventListener("unhandledrejection", function(e){
+    var box = document.getElementById("errorBox");
+    box.style.display = "block";
+    box.textContent = "\u26A0 \uB85C\uB529 \uC624\uB958: " + e.reason;
+  });
+  setTimeout(function(){
+    if(!window.__fkStarted){
+      var box = document.getElementById("errorBox");
+      if(box.style.display === "none"){
+        box.style.display = "block";
+        box.textContent = "\u26A0 3D \uC5D4\uC9C4\uC774 \uC544\uC9C1 \uB85C\uB4DC\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uB2E4\uB978 \uB124\uD2B8\uC6CC\uD06C\uC5D0\uC11C \uB2E4\uC2DC \uC2DC\uB3C4\uD574\uBCF4\uC138\uC694.";
+      }
+    }
+  }, 8000);
+</script>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+window.__fkStarted = true;
+import * as THREE from "three";
+import { EffectComposer } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { ShaderPass } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/ShaderPass.js";
+import { mergeGeometries } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/utils/BufferGeometryUtils.js";
+
+/* =====================================================================
+   RENDERER / SCENE / CAMERA
+===================================================================== */
+const canvas = document.getElementById("gl");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x123c3e, 90, 380);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1200);
+
+scene.add(new THREE.HemisphereLight(0xcdfaee, 0x1c3630, 1.3));
+const sunLight = new THREE.DirectionalLight(0xfff2df, 1.25);
+sunLight.position.set(30, 60, 20);
+scene.add(sunLight);
+scene.add(sunLight.target);
+const fillLight = new THREE.PointLight(0xffb884, 1.1, 40);
+scene.add(fillLight);
+
+/* =====================================================================
+   SELECTIVE BLOOM — only the kinesin glows; everything else is lit normally
+===================================================================== */
+const BLOOM_LAYER = 1;
+const bloomLayer = new THREE.Layers();
+bloomLayer.set(BLOOM_LAYER);
+
+const bloomComposer = new EffectComposer(renderer);
+bloomComposer.renderToScreen = false;
+bloomComposer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.45, 0.35);
+bloomComposer.addPass(bloomPass);
+
+const mixPass = new ShaderPass(
+  new THREE.ShaderMaterial({
+    uniforms: {
+      baseTexture: { value: null },
+      bloomTexture: { value: bloomComposer.renderTarget2.texture }
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main(){
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D baseTexture;
+      uniform sampler2D bloomTexture;
+      varying vec2 vUv;
+      void main(){
+        vec4 base = texture2D(baseTexture, vUv);
+        vec4 bloom = texture2D(bloomTexture, vUv);
+        gl_FragColor = base + bloom;
+      }
+    `
+  }), "baseTexture"
+);
+mixPass.needsSwap = true;
+
+const finalComposer = new EffectComposer(renderer);
+finalComposer.addPass(new RenderPass(scene, camera));
+finalComposer.addPass(mixPass);
+
+function hideNonBloomed(obj){
+  const isRenderable = obj.isMesh || obj.isPoints || obj.isSprite || obj.isLine;
+  if(isRenderable && bloomLayer.test(obj.layers) === false){
+    obj.userData.__bloomHidden = true;
+    obj.visible = false;
+  }
+}
+function restoreVisibility(obj){
+  if(obj.userData && obj.userData.__bloomHidden){
+    obj.visible = true;
+    delete obj.userData.__bloomHidden;
+  }
+}
+function renderWithSelectiveBloom(){
+  scene.traverse(hideNonBloomed);
+  bloomComposer.render();
+  scene.traverse(restoreVisibility);
+  finalComposer.render();
+}
+
+/* =====================================================================
+   FRACTAL BACKGROUND SKYDOME — mint & warm-amber cell-like gradient
+===================================================================== */
+function drawSierpinski(ctx, x1,y1,x2,y2,x3,y3, depth, colorA, colorB){
+  if(depth<=0){
+    ctx.fillStyle = Math.random() < 0.5 ? colorA : colorB;
+    ctx.beginPath();
+    ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.lineTo(x3,y3); ctx.closePath();
+    ctx.fill();
+    return;
+  }
+  const mx12=(x1+x2)/2, my12=(y1+y2)/2;
+  const mx23=(x2+x3)/2, my23=(y2+y3)/2;
+  const mx31=(x3+x1)/2, my31=(y3+y1)/2;
+  drawSierpinski(ctx, x1,y1, mx12,my12, mx31,my31, depth-1, colorA, colorB);
+  drawSierpinski(ctx, mx12,my12, x2,y2, mx23,my23, depth-1, colorA, colorB);
+  drawSierpinski(ctx, mx31,my31, mx23,my23, x3,y3, depth-1, colorA, colorB);
+}
+function makeFractalSkyTexture(){
+  const size = 1024;
+  const c = document.createElement("canvas");
+  c.width = size; c.height = size;
+  const ctx = c.getContext("2d");
+  const grad = ctx.createLinearGradient(0,0,0,size);
+  grad.addColorStop(0, "#1a4a48");
+  grad.addColorStop(0.55, "#123a3c");
+  grad.addColorStop(1, "#3a2410");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0,0,size,size);
+  const tiles = 3;
+  const tileSize = size/tiles;
+  for(let ty=0; ty<tiles; ty++){
+    for(let tx=0; tx<tiles; tx++){
+      const ox = tx*tileSize, oy = ty*tileSize;
+      drawSierpinski(ctx, ox+tileSize/2, oy+8, ox+8, oy+tileSize-8, ox+tileSize-8, oy+tileSize-8, 4,
+        "rgba(130,240,210,0.14)", "rgba(255,166,77,0.10)");
+      drawSierpinski(ctx, ox+tileSize/2, oy+tileSize*0.3, ox+tileSize*0.3, oy+tileSize*0.75, ox+tileSize*0.7, oy+tileSize*0.75, 3,
+        "rgba(130,240,210,0.20)", "rgba(255,150,60,0.14)");
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 3);
+  return tex;
+}
+const skyGeo = new THREE.SphereGeometry(900, 32, 32);
+const skyMat = new THREE.MeshBasicMaterial({ map: makeFractalSkyTexture(), side: THREE.BackSide, fog:false });
+const sky = new THREE.Mesh(skyGeo, skyMat);
+scene.add(sky);
+
+/* --- ambient drifting glow particles (ATP / vesicle motes) --- */
+function makeParticleField(count, spread, color, size){
+  const positions = new Float32Array(count*3);
+  for(let i=0;i<count;i++){
+    positions[i*3+0] = (Math.random()-0.5)*spread;
+    positions[i*3+1] = Math.random()*40 - 6;
+    positions[i*3+2] = -Math.random()*8000;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions,3));
+  const mat = new THREE.PointsMaterial({ color, size, transparent:true, opacity:0.85, depthWrite:false, blending:THREE.AdditiveBlending });
+  return new THREE.Points(geo, mat);
+}
+const motesMint = makeParticleField(500, 90, 0x9ffce6, 0.9);
+const motesAmber = makeParticleField(260, 100, 0xffb884, 1.1);
+scene.add(motesMint, motesAmber);
+
+/* =====================================================================
+   TRACK — a glowing mint microtubule (tube), kinesin walks along its top
+===================================================================== */
+const TUBE_RADIUS = 6;
+function makeMicrotubuleTexture(){
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 512;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#a8f5df";
+  ctx.fillRect(0,0,256,512);
+  for(let y=0; y<512; y+=18){
+    ctx.fillStyle = (y/18)%2===0 ? "rgba(90,230,190,0.4)" : "rgba(220,255,245,0.3)";
+    ctx.fillRect(0, y, 256, 9);
+  }
+  ctx.strokeStyle = "rgba(60,160,130,0.4)";
+  ctx.lineWidth = 2;
+  for(let x=0; x<256; x+=256/13){
+    ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,512); ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 700);
+  return tex;
+}
+const tubeMat = new THREE.MeshStandardMaterial({
+  map: makeMicrotubuleTexture(), roughness:0.45, metalness:0.15,
+  emissive:0x2fe0b8, emissiveIntensity:0.4
+});
+const tubeGeo = new THREE.CylinderGeometry(TUBE_RADIUS, TUBE_RADIUS, 16000, 28, 1, true);
+const tube = new THREE.Mesh(tubeGeo, tubeMat);
+tube.rotation.x = Math.PI/2;
+tube.position.set(0, 0, -7900);
+scene.add(tube);
+
+/* =====================================================================
+   L-SYSTEM FRACTAL FRONDS — mint & amber branch clusters lining the track
+===================================================================== */
+function generateLSystem(axiom, rules, iterations){
+  let str = axiom;
+  for(let i=0;i<iterations;i++){
+    let next = "";
+    for(const ch of str) next += (rules[ch] !== undefined ? rules[ch] : ch);
+    str = next;
+  }
+  return str;
+}
+
+function buildFractalFrondGeometry(iterations, segLen, angleDeg, maxSegments){
+  const rules = { X: "F+[[X]-X]-F[-FX]+X", F: "FF" };
+  const lsys = generateLSystem("X", rules, iterations);
+  const angle = THREE.MathUtils.degToRad(angleDeg);
+  let pos = new THREE.Vector3(0,0,0);
+  let dir = new THREE.Vector3(0,1,0);
+  const stack = [];
+  const axisZ = new THREE.Vector3(0,0,1);
+  const unitGeo = new THREE.CylinderGeometry(1,1,1,5);
+  const geoms = [];
+  let segCount = 0;
+  for(const ch of lsys){
+    if(segCount > maxSegments) break;
+    if(ch === "F"){
+      const start = pos.clone();
+      const end = pos.clone().addScaledVector(dir, segLen);
+      const mid = start.clone().add(end).multiplyScalar(0.5);
+      const radius = 0.1 * Math.pow(0.85, segCount*0.2);
+      const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0), dir.clone().normalize());
+      const mat4 = new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(radius, segLen, radius));
+      const g = unitGeo.clone();
+      g.applyMatrix4(mat4);
+      geoms.push(g);
+      pos = end;
+      segCount++;
+    } else if(ch === "+"){ dir.applyAxisAngle(axisZ, angle); }
+    else if(ch === "-"){ dir.applyAxisAngle(axisZ, -angle); }
+    else if(ch === "["){ stack.push({p:pos.clone(), d:dir.clone()}); }
+    else if(ch === "]"){ const s = stack.pop(); if(s){ pos = s.p; dir = s.d; } }
+  }
+  return geoms.length ? mergeGeometries(geoms, false) : unitGeo;
+}
+
+const frondMatMint = new THREE.MeshStandardMaterial({ color:0x1c5347, emissive:0x7dffd9, emissiveIntensity:0.85, roughness:0.35, metalness:0.1 });
+const frondMatAmber = new THREE.MeshStandardMaterial({ color:0x5a3a1c, emissive:0xffa64d, emissiveIntensity:0.75, roughness:0.35, metalness:0.1 });
+const frondGeoA = buildFractalFrondGeometry(3, 0.9, 22, 50);
+const frondGeoB = buildFractalFrondGeometry(3, 0.85, 27, 50);
+
+const propGroup = new THREE.Group();
+scene.add(propGroup);
+for(let i=0;i<150;i++){
+  const z = -8 - i*52;
+  const ang = Math.random()*Math.PI*2;
+  const distR = TUBE_RADIUS + 2 + Math.random()*5;
+  const useMint = Math.random() < 0.6;
+  const geo = Math.random() < 0.5 ? frondGeoA : frondGeoB;
+  const mat = useMint ? frondMatMint : frondMatAmber;
+  const mesh = new THREE.Mesh(geo, mat);
+  const px = Math.cos(ang) * distR;
+  const py = Math.sin(ang) * distR * 0.6 + 4;
+  mesh.position.set(px, py, z);
+  const radialDir = new THREE.Vector3(px, py-4, 0.0001).normalize();
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), radialDir);
+  mesh.rotateY(Math.random()*Math.PI*2);
+  const s = 0.7 + Math.random()*1.3;
+  mesh.scale.setScalar(s);
+  propGroup.add(mesh);
+}
+
+/* --- distance marker poles every 50m --- */
+function makeLabelSprite(text){
+  const c = document.createElement("canvas");
+  c.width = 128; c.height = 64;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "rgba(14,30,28,0.8)";
+  ctx.fillRect(0,0,128,64);
+  ctx.fillStyle = "#ffd9b0";
+  ctx.font = "bold 30px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 64, 32);
+  const tex = new THREE.CanvasTexture(c);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest:false, fog:false }));
+  sprite.scale.set(6, 3, 1);
+  return sprite;
+}
+const markerGroup = new THREE.Group();
+scene.add(markerGroup);
+for(let i=1;i<=140;i++){
+  const z = -i*50;
+  const label = makeLabelSprite(i*50 + "m");
+  label.position.set(0, TUBE_RADIUS + 6, z);
+  markerGroup.add(label);
+}
+
+/* =====================================================================
+   KINESIN — glowing amber "hero" protein, the ONLY bloom-lit object
+===================================================================== */
+const kinesin = new THREE.Group();
+scene.add(kinesin);
+
+/* helper: adds a dark backside "outline" shell around a mesh, like the borrowed model */
+const OUTLINE_COLOR = 0x0e2224;
+function withOutline(mesh, scale, outlineColor){
+  const outlineMat = new THREE.MeshBasicMaterial({ color: outlineColor, side: THREE.BackSide });
+  const outline = new THREE.Mesh(mesh.geometry, outlineMat);
+  outline.scale.multiplyScalar(scale);
+  outline.layers.enable(BLOOM_LAYER);
+  mesh.add(outline);
+  return outline;
+}
+
+/* body — cute rounded body, all-white, still glows via bloom layer */
+const bodyMat = new THREE.MeshStandardMaterial({ color:0xffffff, roughness:0.45, metalness:0.05, emissive:0xffffff, emissiveIntensity:0.55 });
+const body = new THREE.Mesh(new THREE.SphereGeometry(1.3, 24, 24), bodyMat);
+body.scale.set(1, 1.05, 1.1);
+body.position.set(0, 1.85, 0);
+body.layers.enable(BLOOM_LAYER);
+kinesin.add(body);
+withOutline(body, 1.06, OUTLINE_COLOR);
+
+/* ears — small nubs on top of the head, replacing the old head spheres */
+const earMat = new THREE.MeshStandardMaterial({ color:0xffffff, roughness:0.4, metalness:0.1, emissive:0xffffff, emissiveIntensity:0.65 });
+const earL = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 16), earMat); earL.position.set(-0.5, 2.7, 0.5);
+const earR = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 16), earMat); earR.position.set( 0.5, 2.7, 0.5);
+earL.layers.enable(BLOOM_LAYER);
+earR.layers.enable(BLOOM_LAYER);
+kinesin.add(earL, earR);
+withOutline(earL, 1.15, OUTLINE_COLOR);
+withOutline(earR, 1.15, OUTLINE_COLOR);
+
+/* tiny tail nub for cuteness */
+const tailMat = new THREE.MeshStandardMaterial({ color:0xffffff, roughness:0.5, metalness:0.05, emissive:0xffffff, emissiveIntensity:0.5 });
+const tail = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 12), tailMat);
+tail.position.set(0, 1.7, 1.15);
+tail.layers.enable(BLOOM_LAYER);
+kinesin.add(tail);
+withOutline(tail, 1.18, OUTLINE_COLOR);
+
+/* legs — leg + foot merged into ONE piece, curved into an inverted-U (arch) shape */
+const legMat = new THREE.MeshStandardMaterial({ color:0xffffff, roughness:0.55, metalness:0.05, emissive:0xffffff, emissiveIntensity:0.4 });
+const LEG_RADIUS = 0.22;
+const LEG_ARCH_HEIGHT = 0.65; // how far the arch bulges upward — bigger = more pronounced ∩ shape
+
+function makeLeg(){
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), legMat);
+  mesh.layers.enable(BLOOM_LAYER);
+  kinesin.add(mesh);
+  return { mesh };
+}
+const legL = makeLeg();
+const legR = makeLeg();
+const hipL = new THREE.Vector3(-0.8, 1.4, 0.15);
+const hipR = new THREE.Vector3( 0.8, 1.4, 0.15);
+
+/* leg-lift is now triggered directly by A / D key presses (not automatic walking).
+   Each press starts a smooth "pulse" that raises that leg then eases it back down. */
+const LEG_LIFT_DURATION = 0.3;   // seconds the lift animation takes, up then down
+const LEG_LIFT_HEIGHT   = 1.0;   // how high the foot rises
+const LEG_STEP_FORWARD  = 0.9;   // how far the foot swings forward while lifted
+let legLPulseTime = -999;
+let legRPulseTime = -999;
+
+function triggerLegLift(side){
+  const t = performance.now()/1000;
+  if(side === "L") legLPulseTime = t; else legRPulseTime = t;
+}
+
+function legLiftAmount(pulseTime, nowSec){
+  const elapsed = nowSec - pulseTime;
+  if(elapsed < 0 || elapsed > LEG_LIFT_DURATION) return 0;
+  return Math.sin(Math.PI * (elapsed / LEG_LIFT_DURATION)); // smooth 0 -> 1 -> 0 bell curve
+}
+
+function computeFootPulse(hip, liftAmt){
+  const restY = -0.35;
+  const fy = restY + liftAmt * LEG_LIFT_HEIGHT;
+  const fz = hip.z - liftAmt * LEG_STEP_FORWARD;
+  return new THREE.Vector3(hip.x, fy, fz);
+}
+
+/* builds one merged leg+foot tube per frame, arched upward so the silhouette reads as an upside-down U */
+function updateLeg(leg, hip, footTarget){
+  const control = hip.clone().add(footTarget).multiplyScalar(0.5);
+  control.y += LEG_ARCH_HEIGHT;
+  const curve = new THREE.CatmullRomCurve3([hip, control, footTarget]);
+  const newGeo = new THREE.TubeGeometry(curve, 12, LEG_RADIUS, 8, false);
+  leg.mesh.geometry.dispose();
+  leg.mesh.geometry = newGeo;
+}
+
+kinesin.position.set(0, TUBE_RADIUS, 0);
+
+/* =====================================================================
+   RHYTHM ENGINE  (Web Audio scheduler + DOM lanes)
+===================================================================== */
+const BPM = 132;
+const beatDur = 60/BPM;
+const fallDur = beatDur * 2.1;
+const HIT_WINDOW_GOOD = 0.16;
+const HIT_WINDOW_PERFECT = 0.07;
+const STEP_DIST = 5.2;
+
+let audioCtx = null, analyser = null, masterGain = null;
+let nextNoteTime = 0;
+let noteLaneToggle = "L";
+const SCHEDULE_AHEAD = 0.6;
+const notes = [];
+
+const laneL = document.getElementById("laneL");
+const laneR = document.getElementById("laneR");
+const hitLineFrac = 0.78;
+
+function initAudio(){
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.5;
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 64;
+  masterGain.connect(analyser);
+  analyser.connect(audioCtx.destination);
+  nextNoteTime = audioCtx.currentTime + 0.5;
+}
+
+function playClick(time, accent){
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = accent ? "triangle" : "sine";
+  osc.frequency.value = accent ? 220 : 440;
+  gain.gain.setValueAtTime(0.0001, time);
+  gain.gain.exponentialRampToValueAtTime(accent?0.9:0.5, time+0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, time+0.14);
+  osc.connect(gain); gain.connect(masterGain);
+  osc.start(time); osc.stop(time+0.16);
+}
+
+function spawnTile(lane, hitTime){
+  const el = document.createElement("div");
+  el.className = "tile " + (lane==="L" ? "tileL" : "tileR");
+  (lane==="L" ? laneL : laneR).appendChild(el);
+  notes.push({ time:hitTime, lane, el, judged:false, spawn:audioCtx.currentTime });
+}
+
+function scheduler(){
+  if(!audioCtx) return;
+  while(nextNoteTime < audioCtx.currentTime + SCHEDULE_AHEAD){
+    const accent = noteLaneToggle === "L";
+    playClick(nextNoteTime, accent);
+    spawnTile(noteLaneToggle, nextNoteTime);
+    noteLaneToggle = noteLaneToggle === "L" ? "R" : "L";
+    nextNoteTime += beatDur;
+  }
+}
+
+/* ---- gauge / score / fail state ---- */
+let atp = 60, combo = 0, score = 0, missCount = 0, gameOver = false;
+let distanceTraveled = 0;
+let hyperZoomTimer = 0;
+const atpBar = document.getElementById("atpBarInner");
+const comboVal = document.getElementById("comboVal");
+const scoreVal = document.getElementById("scoreVal");
+const judgeText = document.getElementById("judgeText");
+const distVal = document.getElementById("distVal");
+const missVal = document.getElementById("missVal");
+const gameOverOverlay = document.getElementById("gameOverOverlay");
+const finalDist = document.getElementById("finalDist");
+const finalScore = document.getElementById("finalScore");
+
+function setATP(v){ atp = Math.max(0, Math.min(100, v)); atpBar.style.width = atp + "%"; }
+function flashJudge(text, color){
+  judgeText.textContent = text;
+  judgeText.style.color = color;
+  judgeText.style.opacity = 1;
+  clearTimeout(flashJudge._t);
+  flashJudge._t = setTimeout(()=>{ judgeText.style.opacity = 0; }, 260);
+}
+function registerMiss(){
+  missCount += 1;
+  missVal.textContent = missCount;
+  if(missCount >= 50) triggerGameOver();
+}
+function triggerGameOver(){
+  if(gameOver) return;
+  gameOver = true;
+  finalDist.textContent = Math.floor(distanceTraveled);
+  finalScore.textContent = score;
+  gameOverOverlay.style.display = "flex";
+}
+
+function judgeHit(lane){
+  if(!audioCtx || gameOver) return;
+  const now = audioCtx.currentTime;
+  let best = null, bestDt = Infinity;
+  for(const n of notes){
+    if(n.judged) continue;
+    const dt = Math.abs(n.time - now);
+    if(dt < bestDt){ bestDt = dt; best = n; }
+  }
+  if(!best || bestDt > HIT_WINDOW_GOOD + 0.05){
+    combo = 0; comboVal.textContent = combo;
+    setATP(atp - 6);
+    flashJudge("MISS", "#ff7d7d");
+    registerMiss();
+    return;
+  }
+  if(best.lane !== lane){
+    best.judged = true; best.el.remove();
+    combo = 0; comboVal.textContent = combo;
+    setATP(atp - 10);
+    flashJudge("WRONG LANE", "#ffb27d");
+    registerMiss();
+    return;
+  }
+  best.judged = true;
+  let quality, gain, colorHUD;
+  if(bestDt <= HIT_WINDOW_PERFECT){
+    quality="PERFECT"; gain=1.35; colorHUD="#7dffd9"; setATP(atp+8); score += 150;
+  } else {
+    quality="GOOD"; gain=1.0; colorHUD="#c9fff0"; setATP(atp+4); score += 80;
+  }
+  best.el.style.transition = "opacity .18s, transform .18s";
+  best.el.style.opacity = 0;
+  best.el.style.transform += " scale(1.6)";
+  setTimeout(()=>best.el.remove(), 200);
+
+  combo += 1;
+  comboVal.textContent = combo;
+  scoreVal.textContent = score;
+  flashJudge(quality, colorHUD);
+
+  if(quality === "PERFECT" && combo > 0 && combo % 10 === 0){
+    hyperZoomTimer = 1.0;
+  }
+
+  const speedMul = 0.55 + Math.min(combo,30)*0.02;
+  distanceTraveled += STEP_DIST * gain * speedMul;
+}
+
+function expireNotes(){
+  const now = audioCtx ? audioCtx.currentTime : 0;
+  for(let i=notes.length-1;i>=0;i--){
+    const n = notes[i];
+    if(!n.judged && now - n.time > HIT_WINDOW_GOOD + 0.05){
+      n.judged = true; n.el.remove();
+      combo = 0; comboVal.textContent = combo;
+      setATP(atp - 8);
+      registerMiss();
+      notes.splice(i,1);
+      continue;
+    }
+    if(n.judged) notes.splice(i,1);
+  }
+}
+
+function updateTiles(){
+  if(!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const laneHeightPx = laneL.clientHeight;
+  for(const n of notes){
+    const progress = 1 - (n.time - now)/fallDur;
+    n.el.style.top = (progress * (laneHeightPx*hitLineFrac)) + "px";
+  }
+}
+
+window.addEventListener("keydown", (e)=>{
+  const k = e.key.toLowerCase();
+  if(k==="a"){ judgeHit("L"); pulseKeycap("laneL"); triggerLegLift("L"); }
+  if(k==="d"){ judgeHit("R"); pulseKeycap("laneR"); triggerLegLift("R"); }
+});
+function pulseKeycap(laneId){
+  const cap = document.querySelector("#"+laneId+" .keycap");
+  cap.style.transform = "translateX(-50%) scale(1.25)";
+  setTimeout(()=>{ cap.style.transform = "translateX(-50%) scale(1)"; }, 100);
+}
+
+const beatViz = document.getElementById("beatViz");
+const barCount = 48;
+const bars = [];
+for(let i=0;i<barCount;i++){
+  const b = document.createElement("div");
+  b.className = "bar";
+  beatViz.appendChild(b);
+  bars.push(b);
+}
+function updateBeatViz(){
+  if(!analyser) return;
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(data);
+  for(let i=0;i<barCount;i++){
+    const v = data[i % data.length] / 255;
+    bars[i].style.height = (4 + v*56) + "px";
+    bars[i].style.opacity = 0.5 + v*0.5;
+  }
+}
+
+/* =====================================================================
+   START OVERLAY
+===================================================================== */
+const startOverlay = document.getElementById("startOverlay");
+let started = false;
+function startGame(){
+  if(started) return;
+  started = true;
+  initAudio();
+  startOverlay.style.display = "none";
+}
+startOverlay.addEventListener("click", startGame);
+window.addEventListener("keydown", (e)=>{ if(e.code==="Space") startGame(); });
+
+/* =====================================================================
+   MAIN LOOP — smooth, frame-rate independent camera & gait damping
+===================================================================== */
+const clock = new THREE.Clock();
+const baseFov = 60;
+
+// frame-rate independent exponential damping factor
+function dampFactor(speed, dt){ return 1 - Math.exp(-speed * dt); }
+
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  if(audioCtx && !gameOver){
+    scheduler();
+    expireNotes();
+    updateTiles();
+    updateBeatViz();
+    setATP(atp - dt*0.6);
+  }
+
+  distVal.textContent = Math.floor(distanceTraveled);
+
+  // leg lift driven directly by A / D key presses, smoothly eased up and back down
+  const nowSec = performance.now()/1000;
+  const liftL = legLiftAmount(legLPulseTime, nowSec);
+  const liftR = legLiftAmount(legRPulseTime, nowSec);
+
+  const footL = computeFootPulse(hipL, liftL);
+  const footR = computeFootPulse(hipR, liftR);
+  updateLeg(legL, hipL, footL);
+  updateLeg(legR, hipR, footR);
+  const bounce = Math.max(liftL, liftR);
+  body.position.y = 1.85 + bounce * 0.12;
+  earL.position.y = 2.7 + (body.position.y - 1.85);
+  earR.position.y = 2.7 + (body.position.y - 1.85);
+  tail.position.y = 1.7 + (body.position.y - 1.85);
+
+  const sway = Math.sin(distanceTraveled*0.025) * 2.0;
+  kinesin.position.x = sway;
+  kinesin.position.z = -distanceTraveled;
+  kinesin.position.y = TUBE_RADIUS;
+
+  motesMint.rotation.y += dt*0.01;
+  motesAmber.rotation.y -= dt*0.008;
+  fillLight.position.set(sway, TUBE_RADIUS + 3, kinesin.position.z + 4);
+
+  // hyper-zoom flourish on big perfect combos, smoothly eased
+  if(hyperZoomTimer > 0) hyperZoomTimer = Math.max(0, hyperZoomTimer - dt*1.4);
+  const fovTarget = baseFov - hyperZoomTimer*16;
+  camera.fov += (fovTarget - camera.fov) * dampFactor(10, dt);
+  camera.updateProjectionMatrix();
+  bloomPass.strength = 0.55 + hyperZoomTimer*0.9;
+
+  const camDist = 11 - hyperZoomTimer*3;
+  const camTargetPos = new THREE.Vector3(sway, TUBE_RADIUS + 4.6, kinesin.position.z + camDist);
+  camera.position.lerp(camTargetPos, dampFactor(8, dt));
+  const lookTarget = new THREE.Vector3(sway, TUBE_RADIUS + 1.6, kinesin.position.z - 12);
+  camera.lookAt(lookTarget);
+  sky.position.copy(camera.position);
+
+  sunLight.position.set(sway+30, 60, kinesin.position.z+20);
+  sunLight.target.position.set(sway, 0, kinesin.position.z);
+  sunLight.target.updateMatrixWorld();
+
+  renderWithSelectiveBloom();
+}
+animate();
+
+window.addEventListener("resize", ()=>{
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  bloomComposer.setSize(window.innerWidth, window.innerHeight);
+  finalComposer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
